@@ -1,0 +1,457 @@
+require('dotenv').config();
+const {
+  Client,
+  GatewayIntentBits,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder
+} = require('discord.js');
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.DirectMessages
+  ]
+});
+
+const PREFIX = '!';
+const rouletteGames = new Map();
+const mafiaGames = new Map();
+
+const ROLE_LABELS = {
+  mafia: '🕵️‍♂️ مافيا',
+  detective: '🔍 محقق',
+  doctor: '🩺 طبيب',
+  villager: '🧑 مواطن'
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const shuffle = (arr) => {
+  const c = [...arr];
+  for (let i = c.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [c[i], c[j]] = [c[j], c[i]];
+  }
+  return c;
+};
+
+// ================= روليت =================
+function rouletteEmbed(game) {
+  const list = game.players.length
+    ? game.players.map((id, i) => `${i + 1}. <@${id}>`).join('\n')
+    : 'لا يوجد لاعبون بعد... اضغط **دخول**.';
+  return new EmbedBuilder()
+    .setColor(0x2b2d31)
+    .setTitle('🎡 لعبة الروليت الجماعية')
+    .setDescription(`الحد الأدنى: لاعبان\n\n**المشاركون (${game.players.length}):**\n${list}`)
+    .setFooter({ text: 'دخول / خروج / بدء اللعبة' });
+}
+
+function rouletteButtons(disabled = false) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('r_join').setLabel('دخول').setStyle(ButtonStyle.Success).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('r_leave').setLabel('خروج').setStyle(ButtonStyle.Secondary).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('r_start').setLabel('بدء اللعبة').setStyle(ButtonStyle.Danger).setDisabled(disabled)
+  );
+}
+
+// ================= مافيا =================
+const aliveMafia = (g) => g.players.filter((p) => p.alive);
+
+function assignMafiaRoles(ids) {
+  const s = shuffle(ids);
+  const mafiaCount = Math.max(1, Math.floor(s.length / 3));
+  const map = new Map();
+  s.forEach((id, i) => {
+    if (i < mafiaCount) map.set(id, 'mafia');
+    else if (i === mafiaCount) map.set(id, 'detective');
+    else if (i === mafiaCount + 1 && s.length >= 5) map.set(id, 'doctor');
+    else map.set(id, 'villager');
+  });
+  return map;
+}
+
+function checkMafiaWinner(g) {
+  const alive = aliveMafia(g);
+  const m = alive.filter((p) => p.role === 'mafia').length;
+  const t = alive.length - m;
+  if (m === 0) return 'town';
+  if (m >= t) return 'mafia';
+  return null;
+}
+
+function mafiaEmbed(game) {
+  const list = game.players.length
+    ? game.players.map((p, i) => `${i + 1}. <@${p.id}>`).join('\n')
+    : 'لا يوجد لاعبون بعد... اضغط **دخول**.';
+  return new EmbedBuilder()
+    .setColor(0x1f2937)
+    .setTitle('🎭 لعبة المافيا')
+    .setDescription(`الحد الأدنى: 4 لاعبين (الأدوار تصل في الخاص)\n\n**المشاركون (${game.players.length}):**\n${list}`)
+    .setFooter({ text: 'تأكد أن الخاص (DM) مفتوح' });
+}
+
+function mafiaButtons(disabled = false) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('m_join').setLabel('دخول').setStyle(ButtonStyle.Success).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('m_leave').setLabel('خروج').setStyle(ButtonStyle.Secondary).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('m_start').setLabel('بدء اللعبة').setStyle(ButtonStyle.Danger).setDisabled(disabled)
+  );
+}
+
+function targetRows(game, prefix, excludeIds = []) {
+  const list = aliveMafia(game).filter((p) => !excludeIds.includes(p.id));
+  const rows = [];
+  for (let i = 0; i < list.length; i += 5) {
+    rows.push(
+      new ActionRowBuilder().addComponents(
+        list.slice(i, i + 5).map((t, idx) =>
+          new ButtonBuilder()
+            .setCustomId(`${prefix}_${game.channelId}_${t.id}`)
+            .setLabel(`${i + idx + 1}. ${t.username.slice(0, 18)}`)
+            .setStyle(prefix === 'nk' ? ButtonStyle.Danger : ButtonStyle.Primary)
+        )
+      )
+    );
+  }
+  return rows;
+}
+
+async function runNight(game, channel) {
+  game.phase = 'night';
+  game.nightKill = null;
+  game.nightSave = null;
+  game.checked = new Set();
+
+  await channel.send({
+    embeds: [
+      new EmbedBuilder()
+        .setColor(0x0f172a)
+        .setTitle(`🌙 الليل — الجولة ${game.round}`)
+        .setDescription('الجميع ينام الآن... تم إرسال الأدوار في الخاص (25 ثانية).')
+    ]
+  });
+
+  const alive = aliveMafia(game);
+  const mafias = alive.filter((p) => p.role === 'mafia');
+  const mafiaNames = mafias.map((m) => `<@${m.id}>`).join(' ، ');
+
+  for (const p of alive) {
+    try {
+      const user = await client.users.fetch(p.id);
+      if (p.role === 'mafia') {
+        await user.send({
+          content: `🕵️‍♂️ **دورك: مافيا** (المافيا: ${mafiaNames})\nاختر ضحية للقتل:`,
+          components: targetRows(game, 'nk', mafias.map((m) => m.id))
+        });
+      } else if (p.role === 'detective') {
+        await user.send({
+          content: '🔍 **دورك: محقق**\nاختر لاعباً لفحصه:',
+          components: targetRows(game, 'nc', [p.id])
+        });
+      } else if (p.role === 'doctor') {
+        await user.send({
+          content: '🩺 **دورك: طبيب**\nاختر لاعباً لحمايته:',
+          components: targetRows(game, 'ns', [])
+        });
+      } else {
+        await user.send('🧑 **دورك: مواطن**\nانتظر النهار وشارك في التصويت.');
+      }
+    } catch (_) {}
+  }
+
+  await sleep(25000);
+  game.phase = 'resolve_night';
+
+  let text = '🌅 أشرق الصباح ولم يُقتل أحد هذه الليلة.';
+  if (game.nightKill) {
+    if (game.nightSave === game.nightKill) {
+      text = `🩺 حاولت المافيا قتل <@${game.nightKill}> لكن الطبيب أنقذه!`;
+    } else {
+      const victim = game.players.find((p) => p.id === game.nightKill);
+      if (victim) {
+        victim.alive = false;
+        text = `💀 تم اغتيال <@${victim.id}>! دوره كان: **${ROLE_LABELS[victim.role]}**`;
+      }
+    }
+  }
+
+  await channel.send({
+    embeds: [new EmbedBuilder().setColor(0xd97706).setTitle(`☀️ نهار الجولة ${game.round}`).setDescription(text)]
+  });
+}
+
+async function runDayVote(game, channel) {
+  if (checkMafiaWinner(game)) return checkMafiaWinner(game);
+  const alive = aliveMafia(game);
+  if (alive.length < 2) return checkMafiaWinner(game);
+
+  game.phase = 'voting';
+  game.votes = new Map();
+
+  const rows = [];
+  for (let i = 0; i < alive.length; i += 5) {
+    rows.push(
+      new ActionRowBuilder().addComponents(
+        alive.slice(i, i + 5).map((p, idx) =>
+          new ButtonBuilder()
+            .setCustomId(`dv_${game.channelId}_${p.id}`)
+            .setLabel(`صوّت لـ ${i + idx + 1}. ${p.username.slice(0, 15)}`)
+            .setStyle(ButtonStyle.Secondary)
+        )
+      )
+    );
+  }
+
+  const voteMsg = await channel.send({
+    embeds: [
+      new EmbedBuilder()
+        .setColor(0x2563eb)
+        .setTitle('🗳️ تصويت النهار')
+        .setDescription(`الأحياء (${alive.length}): ${alive.map((p) => `<@${p.id}>`).join(' ، ')}\nلديكم **25 ثانية** للتصويت.`)
+    ],
+    components: rows
+  });
+
+  await sleep(25000);
+  game.phase = 'resolve_vote';
+
+  const disabled = rows.map((r) =>
+    new ActionRowBuilder().addComponents(r.components.map((b) => ButtonBuilder.from(b).setDisabled(true)))
+  );
+  await voteMsg.edit({ components: disabled }).catch(() => {});
+
+  const tally = new Map();
+  for (const tid of game.votes.values()) tally.set(tid, (tally.get(tid) || 0) + 1);
+
+  let top = null, max = 0, tie = false;
+  for (const [tid, cnt] of tally.entries()) {
+    if (cnt > max) { max = cnt; top = tid; tie = false; }
+    else if (cnt === max && cnt > 0) tie = true;
+  }
+
+  if (!top || tie || max < 2) {
+    await channel.send({
+      embeds: [new EmbedBuilder().setColor(0x6b7280).setTitle('⚖️ لم يُطرد أحد').setDescription('لا توجد أغلبية واضحة.')]
+    });
+  } else {
+    const exp = game.players.find((p) => p.id === top);
+    if (exp) {
+      exp.alive = false;
+      await channel.send({
+        embeds: [
+          new EmbedBuilder()
+            .setColor(0xdc2626)
+            .setTitle('🔨 تم طرد لاعب بالتصويت')
+            .setDescription(`تم طرد <@${exp.id}> بـ **${max}** صوت. دوره: **${ROLE_LABELS[exp.role]}**`)
+        ]
+      });
+    }
+  }
+
+  return checkMafiaWinner(game);
+}
+
+async function finishMafia(game, channel, winner) {
+  const summary = game.players
+    .map((p) => `• <@${p.id}> — ${ROLE_LABELS[p.role]} ${p.alive ? '(حي)' : '(مستبعد)'}`)
+    .join('\n');
+  await channel.send({
+    embeds: [
+      new EmbedBuilder()
+        .setColor(winner === 'town' ? 0x16a34a : 0x991b1b)
+        .setTitle(winner === 'town' ? '🏆 انتصار المواطنين!' : '🕵️‍♂️ انتصار المافيا!')
+        .setDescription(`**كشف الأدوار:**\n${summary}`)
+    ]
+  });
+  mafiaGames.delete(channel.id);
+}
+
+// ================= الأحداث =================
+client.once('ready', () => console.log(`✅ البوت شغال: ${client.user.tag}`));
+
+client.on('messageCreate', async (message) => {
+  if (message.author.bot || !message.guild) return;
+  const cmd = message.content.trim().toLowerCase();
+
+  if (cmd === `${PREFIX}روليت` || cmd === `${PREFIX}roulette`) {
+    if (rouletteGames.has(message.channel.id)) return message.reply('⚠️ توجد لعبة روليت شغالة في هذه القناة.');
+    const game = { players: [message.author.id], hostId: message.author.id, started: false, message: null };
+    rouletteGames.set(message.channel.id, game);
+    game.message = await message.channel.send({ embeds: [rouletteEmbed(game)], components: [rouletteButtons(false)] });
+    return;
+  }
+
+  if (cmd === `${PREFIX}مافيا` || cmd === `${PREFIX}mafia`) {
+    if (mafiaGames.has(message.channel.id)) return message.reply('⚠️ توجد لعبة مافيا شغالة في هذه القناة.');
+    const game = {
+      channelId: message.channel.id,
+      hostId: message.author.id,
+      players: [{ id: message.author.id, username: message.member?.displayName || message.author.username, role: null, alive: true }],
+      started: false,
+      phase: 'lobby',
+      round: 1,
+      nightKill: null,
+      nightSave: null,
+      checked: new Set(),
+      votes: new Map(),
+      message: null
+    };
+    mafiaGames.set(message.channel.id, game);
+    game.message = await message.channel.send({ embeds: [mafiaEmbed(game)], components: [mafiaButtons(false)] });
+  }
+});
+
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isButton()) return;
+  const id = interaction.customId;
+  const uid = interaction.user.id;
+
+  // روليت
+  if (['r_join', 'r_leave', 'r_start'].includes(id)) {
+    const game = rouletteGames.get(interaction.channelId);
+    if (!game || game.message?.id !== interaction.message.id) {
+      return interaction.reply({ content: '❌ اللعبة انتهت.', ephemeral: true });
+    }
+    if (game.started) return interaction.reply({ content: '⏳ اللعبة بدأت.', ephemeral: true });
+
+    if (id === 'r_join') {
+      if (game.players.includes(uid)) return interaction.reply({ content: '✅ مسجل بالفعل.', ephemeral: true });
+      game.players.push(uid);
+      return interaction.update({ embeds: [rouletteEmbed(game)], components: [rouletteButtons(false)] });
+    }
+    if (id === 'r_leave') {
+      if (!game.players.includes(uid)) return interaction.reply({ content: '⚠️ لست مشاركاً.', ephemeral: true });
+      game.players = game.players.filter((x) => x !== uid);
+      return interaction.update({ embeds: [rouletteEmbed(game)], components: [rouletteButtons(false)] });
+    }
+    if (id === 'r_start') {
+      if (uid !== game.hostId && !interaction.memberPermissions?.has('ManageChannels')) {
+        return interaction.reply({ content: '🚫 لمنشئ اللعبة أو المشرف فقط.', ephemeral: true });
+      }
+      if (game.players.length < 2) {
+        return interaction.reply({ content: '⚠️ لازم لاعبان على الأقل.', ephemeral: true });
+      }
+      game.started = true;
+      await interaction.update({ embeds: [rouletteEmbed(game).setTitle('🎡 بدأت الروليت!')], components: [rouletteButtons(true)] });
+
+      let round = 1;
+      while (game.players.length > 1) {
+        await game.message.edit({
+          embeds: [new EmbedBuilder().setColor(0xf59e0b).setTitle(`🔄 الجولة ${round} — الروليت تدور...`).setDescription(`المتبقون (${game.players.length}): ${game.players.map((x) => `<@${x}>`).join(' ، ')}`)],
+          components: []
+        });
+        await sleep(2500);
+        const idx = Math.floor(Math.random() * game.players.length);
+        const [out] = game.players.splice(idx, 1);
+        await game.message.edit({
+          embeds: [new EmbedBuilder().setColor(0xef4444).setTitle(`💥 خروج في الجولة ${round}`).setDescription(`خرج: <@${out}>\n\n**المتبقون (${game.players.length}):**\n${game.players.map((x, i) => `${i + 1}. <@${x}>`).join('\n')}`)],
+          components: []
+        });
+        round++;
+        if (game.players.length > 1) await sleep(3000);
+      }
+
+      await game.message.edit({
+        embeds: [new EmbedBuilder().setColor(0x22c55e).setTitle('🏆 فائز الروليت!').setDescription(`الفائز: <@${game.players[0]}> 🎉`)],
+        components: []
+      });
+      rouletteGames.delete(interaction.channelId);
+    }
+    return;
+  }
+
+  // لوبي المافيا
+  if (['m_join', 'm_leave', 'm_start'].includes(id)) {
+    const game = mafiaGames.get(interaction.channelId);
+    if (!game || game.message?.id !== interaction.message.id) {
+      return interaction.reply({ content: '❌ اللعبة انتهت.', ephemeral: true });
+    }
+    if (game.started) return interaction.reply({ content: '⏳ اللعبة بدأت.', ephemeral: true });
+
+    const name = interaction.member?.displayName || interaction.user.username;
+    if (id === 'm_join') {
+      if (game.players.some((p) => p.id === uid)) return interaction.reply({ content: '✅ مسجل بالفعل.', ephemeral: true });
+      game.players.push({ id: uid, username: name, role: null, alive: true });
+      return interaction.update({ embeds: [mafiaEmbed(game)], components: [mafiaButtons(false)] });
+    }
+    if (id === 'm_leave') {
+      if (!game.players.some((p) => p.id === uid)) return interaction.reply({ content: '⚠️ لست مشاركاً.', ephemeral: true });
+      game.players = game.players.filter((p) => p.id !== uid);
+      return interaction.update({ embeds: [mafiaEmbed(game)], components: [mafiaButtons(false)] });
+    }
+    if (id === 'm_start') {
+      if (uid !== game.hostId && !interaction.memberPermissions?.has('ManageChannels')) {
+        return interaction.reply({ content: '🚫 لمنشئ اللعبة أو المشرف فقط.', ephemeral: true });
+      }
+      if (game.players.length < 4) {
+        return interaction.reply({ content: '⚠️ يلزم 4 لاعبين على الأقل.', ephemeral: true });
+      }
+      game.started = true;
+      const roles = assignMafiaRoles(game.players.map((p) => p.id));
+      game.players.forEach((p) => (p.role = roles.get(p.id)));
+      await interaction.update({ embeds: [mafiaEmbed(game).setTitle('🎭 بدأت المافيا!')], components: [mafiaButtons(true)] });
+
+      while (true) {
+        await runNight(game, interaction.channel);
+        let win = checkMafiaWinner(game);
+        if (win) { await finishMafia(game, interaction.channel, win); break; }
+        win = await runDayVote(game, interaction.channel);
+        if (win) { await finishMafia(game, interaction.channel, win); break; }
+        game.round++;
+      }
+    }
+    return;
+  }
+
+  // تصويت نهار المافيا
+  if (id.startsWith('dv_')) {
+    const [, channelId, targetId] = id.split('_');
+    const game = mafiaGames.get(channelId);
+    if (!game || game.phase !== 'voting') return interaction.reply({ content: '⏳ انتهى التصويت.', ephemeral: true });
+    const voter = game.players.find((p) => p.id === uid && p.alive);
+    if (!voter) return interaction.reply({ content: '🚫 للأحياء فقط.', ephemeral: true });
+    game.votes.set(uid, targetId);
+    return interaction.reply({ content: `✅ تم التصويت ضد <@${targetId}>.`, ephemeral: true });
+  }
+
+  // أزرار ليل المافيا
+  if (id.startsWith('nk_') || id.startsWith('nc_') || id.startsWith('ns_')) {
+    const prefix = id.slice(0, 2);
+    const rest = id.slice(3);
+    const sep = rest.indexOf('_');
+    const channelId = rest.slice(0, sep);
+    const targetId = rest.slice(sep + 1);
+    const game = mafiaGames.get(channelId);
+
+    if (!game || game.phase !== 'night') {
+      return interaction.update({ content: '🌙 انتهى وقت الليل.', components: [] }).catch(() => {});
+    }
+    const actor = game.players.find((p) => p.id === uid && p.alive);
+    if (!actor) return interaction.reply({ content: '❌ لست حياً في اللعبة.', ephemeral: true });
+
+    if (prefix === 'nk' && actor.role === 'mafia') {
+      game.nightKill = targetId;
+      return interaction.update({ content: `✅ تم اختيار <@${targetId}> للقتل.`, components: [] });
+    }
+    if (prefix === 'ns' && actor.role === 'doctor') {
+      game.nightSave = targetId;
+      return interaction.update({ content: `🩺 تم اختيار <@${targetId}> للحماية.`, components: [] });
+    }
+    if (prefix === 'nc' && actor.role === 'detective') {
+      if (game.checked.has(uid)) return interaction.update({ content: '🔍 لقد فحصت هذه الليلة.', components: [] });
+      game.checked.add(uid);
+      const isMafia = game.players.find((p) => p.id === targetId)?.role === 'mafia';
+      return interaction.update({
+        content: isMafia ? `🚨 <@${targetId}> **مافيا**!` : `✅ <@${targetId}> **ليس مافيا**.`,
+        components: []
+      });
+    }
+  }
+});
+
+client.login(process.env.DISCORD_TOKEN);
