@@ -42,7 +42,7 @@ threading.Thread(target=start_health_server, daemon=True).start()
 # =====================================================================
 # 3. CORE CONFIGURATION CONSTANTS
 # =====================================================================
-TOKEN = 'MTUwMjgzMjQ5Njc4NDQ0MTQ1NA.Gn63tj.4aKJdtSXq2tZ-n3nIdMkpAszK2OUfCT--nb24o‏'
+TOKEN = '‏'
 CHANNEL_ID = 1555066831478456442
 
 client = commands.Bot(command_prefix='!', self_bot=True)
