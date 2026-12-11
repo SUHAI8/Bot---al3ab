@@ -1,63 +1,282 @@
-const http = require("http");
-const { Client, GatewayIntentBits, ChannelType } = require("discord.js");
+import asyncio
+import random
+import os
+import threading
+import logging
+from http.server import HTTPServer, BaseHTTPRequestHandler
+import discord
+from discord.ext import commands
 
-const BOT_TOKEN = process.env.BOT_TOKEN;
-const GUILD_ID = process.env.GUILD_ID;                 // آيدي السيرفر
-const ALERT_CHANNEL_ID = process.env.ALERT_CHANNEL_ID; // آيدي الروم
-const YOUR_USER_ID = process.env.YOUR_USER_ID;         // آيدي حسابك للمنشن
-const PORT = process.env.PORT || 3000;
+# =====================================================================
+# 1. ADVANCED LOGGING CONFIGURATION & SETUP
+# =====================================================================
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s | %(levelname)-8s | %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
+logger = logging.getLogger("AutoFarmerCore")
 
-// خادم HTTP لفحص المنفذ في Render
-http
-  .createServer((req, res) => {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Bot is running");
-  })
-  .listen(PORT, () => {
-    console.log(`HTTP server listening on port ${PORT}`);
-  });
+# =====================================================================
+# 2. EMBEDDED HTTP SERVER FOR RENDER HEALTH CHECKS (KEEP ALIVE)
+# =====================================================================
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(b"System is operational and running smoothly.")
+    def log_message(self, format, *args):
+        return
 
-const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.DirectMessages,
-    GatewayIntentBits.MessageContent,
-  ],
-});
+def start_health_server():
+    port = int(os.environ.get("PORT", 8080))
+    try:
+        server = HTTPServer(('0.0.0.0', port), HealthCheckHandler)
+        server.serve_forever()
+    except Exception:
+        pass
 
-client.once("ready", async () => {
-  console.log(`Logged in as ${client.user.tag}`);
+threading.Thread(target=start_health_server, daemon=True).start()
 
-  // التحقق من وجود السيرفر والروم عند الإقلاع
-  try {
-    const guild = await client.guilds.fetch(GUILD_ID);
-    const channel = await guild.channels.fetch(ALERT_CHANNEL_ID);
-    console.log(`Connected to guild: ${guild.name}, alert channel: #${channel.name}`);
-  } catch (err) {
-    console.error("Check GUILD_ID and ALERT_CHANNEL_ID:", err);
-  }
-});
+# =====================================================================
+# 3. CORE CONFIGURATION CONSTANTS
+# =====================================================================
+TOKEN = 'MTUwMjgzMjQ5Njc4NDQ0MTQ1NA.Gn63tj.4aKJdtSXq2tZ-n3nIdMkpAszK2OUfCT--nb24o‏'
+CHANNEL_ID = 1555066831478456442
 
-client.on("messageCreate", async (message) => {
-  if (message.author.bot) return;
-  if (message.channel.type !== ChannelType.DM) return;
+client = commands.Bot(command_prefix='!', self_bot=True)
 
-  try {
-    const guild = await client.guilds.fetch(GUILD_ID);
-    const alertChannel = await guild.channels.fetch(ALERT_CHANNEL_ID);
-    if (!alertChannel) return;
+command_send_lock = asyncio.Lock()
 
-    const contentPreview =
-      message.content && message.content.trim().length > 0
-        ? message.content.slice(0, 500)
-        : "[رسالة بدون نص ظاهر أو تحتوي على مرفق]";
+# =====================================================================
+# 4. GAME MANAGER: BAKHSHISH (آخر تعديل للزر الأخضر - ثابتة بالبداية)
+# =====================================================================
+class BakhshishGameManager:
+    def __init__(self):
+        self.processed_messages = set()
 
-    await alertChannel.send({
-      content: `🔔 <@${YOUR_USER_ID}> **جاتك رسالة جديدة من ${message.author.tag}** (${message.author.id})\n> ${contentPreview}`,
-    });
-  } catch (err) {
-    console.error("Failed to send alert:", err);
-  }
-});
+    async def process(self, message, text_content):
+        if message.id in self.processed_messages or not message.components:
+            return
 
-client.login(BOT_TOKEN);
+        if any(kw in text_content for kw in ["بخشيش", "البقشيش", "اضغط الزر"]):
+            target_button = None
+            for row in message.components:
+                for btn in row.children:
+                    if not getattr(btn, 'disabled', False):
+                        style_val = getattr(btn.style, 'value', btn.style)
+                        label_text = str(btn.label or "")
+                        if style_val == 3 or any(w in label_text for w in ["البقشيش", "البخشيش", "احصل"]):
+                            target_button = btn
+                            break
+                if target_button:
+                    break
+
+            if not target_button:
+                for row in message.components:
+                    for btn in row.children:
+                        if not getattr(btn, 'disabled', False):
+                            target_button = btn
+                            break
+                    if target_button:
+                        break
+
+            if target_button:
+                self.processed_messages.add(message.id)
+                await asyncio.sleep(random.uniform(1.3, 2.4))
+                try:
+                    await target_button.click()
+                    logger.info(f"💚 [BakhshishGame] Clicked green button for Msg ID: {message.id}")
+                except Exception as err:
+                    logger.error(f"❌ [BakhshishGame] Click failed: {err}")
+
+# =====================================================================
+# 5. GAME MANAGER: GUESS GAME (النسخة الأصلية تماماً)
+# =====================================================================
+class GuessGameManager:
+    def __init__(self):
+        self.processed_messages = set()
+
+    async def process(self, message, text_content):
+        if message.id in self.processed_messages:
+            return
+        if not message.components:
+            return
+
+        if "قم بتخمين مكان" in text_content or "الإيموجي" in text_content or "خمن" in text_content:
+            available_buttons = []
+            for row in message.components:
+                for btn in row.children:
+                    if not getattr(btn, 'disabled', False):
+                        available_buttons.append(btn)
+
+            if len(available_buttons) >= 3:
+                self.processed_messages.add(message.id)
+                selected_buttons = random.sample(available_buttons, 3)
+                logger.info(f"GuessGame: Target locked for message ID {message.id}. Clicking with realistic human speed.")
+
+                for index, button in enumerate(selected_buttons):
+                    human_delay = random.uniform(1.8, 3.2)
+                    await asyncio.sleep(human_delay)
+                    try:
+                        await button.click()
+                        logger.info(f"GuessGame: Clicked option {index + 1}/3 (delay: {human_delay:.2f}s).")
+                    except Exception as err:
+                        logger.error(f"GuessGame: Failed to click option {index + 1}: {err}")
+
+# =====================================================================
+# 6. GAME MANAGER: CRASH GAME (النسخة الأصلية تماماً)
+# =====================================================================
+class CrashGameManager:
+    def __init__(self):
+        self.active_sequence = []
+        self.is_executing = False
+        self.active_msg_id = None
+
+    async def handle_game(self, initial_msg):
+        if self.active_msg_id != initial_msg.id:
+            self.active_msg_id = initial_msg.id
+            self.active_sequence.clear()
+            self.is_executing = False
+
+        logger.info(f"⚡ [CrashGame] Session started for Msg ID: {initial_msg.id}")
+
+        start_time = asyncio.get_event_loop().time()
+        target_msg = initial_msg
+
+        while asyncio.get_event_loop().time() - start_time < 6.0:
+            await asyncio.sleep(0.15)
+            try:
+                msg = await initial_msg.channel.fetch_message(initial_msg.id)
+                text = (msg.content or "") + "".join([e.description or "" for e in msg.embeds])
+
+                if msg.components:
+                    target_msg = msg
+                    for r_idx, row in enumerate(msg.components):
+                        for c_idx, btn in enumerate(row.children):
+                            style_val = getattr(btn.style, 'value', btn.style)
+                            if style_val == 1 or "primary" in str(style_val).lower():
+                                pos = (r_idx, c_idx)
+                                if pos not in self.active_sequence:
+                                    self.active_sequence.append(pos)
+                                    logger.info(f"🔍 [CrashGame] Tracked coordinate: {pos}")
+
+                if any(trigger in text for trigger in ["قم بتحديد", "بالترتيب", "تحديد الاماكن"]):
+                    break
+            except Exception:
+                pass
+
+        if len(self.active_sequence) > 0 and not self.is_executing:
+            self.is_executing = True
+            logger.info(f"🚀 [CrashGame] Executing sequence with natural human speed ({len(self.active_sequence)} steps): {self.active_sequence}")
+
+            for idx, (row_idx, col_idx) in enumerate(self.active_sequence):
+                try:
+                    target_btn = target_msg.components[row_idx].children[col_idx]
+                    if not getattr(target_btn, 'disabled', False):
+                        await target_btn.click()
+                        logger.info(f"🕹️ [CrashGame] Human click step {idx + 1}/{len(self.active_sequence)}")
+                        await asyncio.sleep(random.uniform(0.45, 0.75))
+                except Exception as err:
+                    logger.error(f"❌ [CrashGame] Click error step {idx + 1}: {err}")
+                    break
+
+            self.active_sequence.clear()
+            self.is_executing = False
+
+# =====================================================================
+# 7. CONTROLLER INITIALIZATION & HUMAN-LIKE SCHEDULER
+# =====================================================================
+bakhshish_manager = BakhshishGameManager()
+guess_manager = GuessGameManager()
+crash_manager = CrashGameManager()
+
+def verify_target_relevance(message):
+    if any(user.id == client.user.id for user in getattr(message, "mentions", [])):
+        return True
+    combined_text = message.content or ""
+    for embed_item in getattr(message, "embeds", []):
+        combined_text += f" {embed_item.title or ''} {embed_item.description or ''}"
+        for field in getattr(embed_item, 'fields', []):
+            combined_text += f" {field.name or ''} {field.value or ''}"
+        if getattr(embed_item, 'author', None) and getattr(embed_item.author, 'name', None):
+            combined_text += f" {embed_item.author.name}"
+    return str(client.user.id) in combined_text or (client.user.name and client.user.name in combined_text)
+
+def _extract_msg_text(msg):
+    return (msg.content or "") + "".join([
+        f" {emb.title or ''} {emb.description or ''} " + " ".join([f"{f.name} {f.value}" for f in getattr(emb, "fields", [])])
+        for emb in getattr(msg, "embeds", [])
+    ])
+
+async def execute_automation_routine(target_channel):
+    await client.wait_until_ready()
+    await asyncio.sleep(random.uniform(2.0, 4.5))
+
+    while not client.is_closed():
+        try:
+            mixed_games = ["خمن", "كراش"]
+            random.shuffle(mixed_games)
+
+            current_sequence = ["بخشيش"] + mixed_games
+            logger.info(f"🔄 [Scheduler] New human cycle plan: {current_sequence}")
+
+            for idx, command in enumerate(current_sequence):
+                async with command_send_lock:
+                    async with target_channel.typing():
+                        typing_duration = random.uniform(1.6, 3.4)
+                        await asyncio.sleep(typing_duration)
+
+                    await target_channel.send(command)
+                    logger.info(f"System: Dispatched command ({idx + 1}/{len(current_sequence)}) -> '{command}'")
+
+                await asyncio.sleep(random.uniform(3.5, 5.0))
+                await asyncio.sleep(random.uniform(7.5, 13.5))
+
+            cooldown = random.randint(120, 210)
+            logger.info(f"System: Cycle complete. Human break for {cooldown}s.")
+            await asyncio.sleep(cooldown)
+        except Exception as e:
+            logger.error(f"System Exception: {e}")
+            await asyncio.sleep(15)
+
+@client.event
+async def on_ready():
+    logger.info(f"Logged in as {client.user}")
+    channel = client.get_channel(CHANNEL_ID)
+    if channel:
+        client.loop.create_task(execute_automation_routine(channel))
+
+@client.event
+async def on_message(msg):
+    if msg.channel.id != CHANNEL_ID or not msg.author.bot:
+        return
+    if not verify_target_relevance(msg):
+        return
+
+    text = _extract_msg_text(msg)
+    if any(kw in text for kw in ["بخشيش", "البقشيش", "اضغط الزر"]):
+        await bakhshish_manager.process(msg, text)
+    if any(kw in text for kw in ["خمن", "تخمين", "المحاولات", "مكان"]):
+        await guess_manager.process(msg, text)
+    if "كراش" in text:
+        client.loop.create_task(crash_manager.handle_game(msg))
+
+@client.event
+async def on_message_edit(before, msg):
+    if msg.channel.id != CHANNEL_ID or not msg.author.bot:
+        return
+    if not verify_target_relevance(msg):
+        return
+
+    text = _extract_msg_text(msg)
+    if any(kw in text for kw in ["بخشيش", "البقشيش", "اضغط الزر"]):
+        await bakhshish_manager.process(msg, text)
+    if any(kw in text for kw in ["خمن", "تخمين", "المحاولات", "مكان"]):
+        await guess_manager.process(msg, text)
+    if "كراش" in text or "تحديد" in text:
+        client.loop.create_task(crash_manager.handle_game(msg))
+
+if __name__ == "__main__":
+    client.run(TOKEN, log_handler=None)
