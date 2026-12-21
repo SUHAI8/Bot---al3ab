@@ -7,9 +7,7 @@ http
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('OK');
   })
-  .listen(process.env.PORT || 3000, () => {
-    console.log(`HTTP listening on ${process.env.PORT || 3000}`);
-  });
+  .listen(process.env.PORT || 10000);
 
 const PREFIX = '!';
 const WELCOME_CHANNEL_ID = 'ID_روم_الترحيب';
@@ -32,7 +30,7 @@ const invitesCache = new Map();
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
 client.once('ready', async () => {
-  console.log(`Logged in as ${client.user.tag}`);
+  console.log(`ONLINE: ${client.user.tag}`);
   for (const [, guild] of client.guilds.cache) {
     try {
       const invites = await guild.invites.fetch();
@@ -79,35 +77,33 @@ client.on('messageCreate', async (message) => {
   const rest = spaceIndex === -1 ? '' : withoutPrefix.slice(spaceIndex + 1).trim();
 
   if (command === 'برق') {
-    const barqText = [
-      'برق <:barq:1584535929702453349>',
-      '',
-      'الرقم : `0507390936`',
-      '',
-      'الايبان : `SA8730100991107524238776`',
-      '',
-      'الاسم : `جمعان عبدالرحمن احمد الشهري`',
-      '',
-      'غرض التحويل : مصاريف شخصية',
-    ].join('\n');
-    return message.channel.send(barqText).catch(() => {});
-  }
-
-  if (command === 'برق') {
-    return message.channel.send('<:barq:1584535929702453349>').catch(() => {});
-  }
-
-  if (command === 'بايبال') {
-    const paypalText = [
-      'PayPal <:Paypal:1584536010799316992>',
-      '',
-      'الايميل : do73mk507@gmail.com',
-    ].join('\n');
-    return message.channel.send(paypalText).catch(() => {});
+    return message.channel
+      .send(
+        [
+          'برق <:barq:1584535929702453349>',
+          '',
+          'الرقم : `0507390936`',
+          '',
+          'الايبان : `SA8730100991107524238776`',
+          '',
+          'الاسم : `جمعان عبدالرحمن احمد الشهري`',
+          '',
+          'غرض التحويل : مصاريف شخصية',
+        ].join('\n')
+      )
+      .catch(() => {});
   }
 
   if (command === 'بايبال') {
-    return message.channel.send('<:Paypal:1584536010799316992>').catch(() => {});
+    return message.channel
+      .send(
+        [
+          'PayPal <:Paypal:1584536010799316992>',
+          '',
+          'الايميل : do73mk507@gmail.com',
+        ].join('\n')
+      )
+      .catch(() => {});
   }
 
   if (command === 'dn') {
