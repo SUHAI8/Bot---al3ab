@@ -1,170 +1,232 @@
-import express from "express";
-import fs from "fs";
-import { Client as SelfClient } from "discord.js-selfbot-v13";
-import {
-  Client as BotClient,
+require('dotenv').config();
+const http = require('http');
+const {
+  Client,
   GatewayIntentBits,
-  REST,
-  Routes,
-  SlashCommandBuilder,
-  ChannelType,
-  PermissionFlagsBits
-} from "discord.js";
+  AttachmentBuilder,
+  PermissionFlagsBits,
+} = require('discord.js');
+const { createCanvas, loadImage } = require('canvas');
 
-const app = express();
-const PORT = process.env.PORT || 10000;
+// فتح بورت HTTP لخدمة Render Web Service
+http
+  .createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('OK');
+  })
+  .listen(process.env.PORT || 3000, () => {
+    console.log(`HTTP server listening on port ${process.env.PORT || 3000}`);
+  });
 
-app.get("/", (req, res) => {
-  res.status(200).send("Mention notifier & bot are running");
+const PREFIX = '!';
+const WELCOME_CHANNEL_ID = 'ID_روم_الترحيب';
+const RULES_CHANNEL_ID = 'ID_روم_القوانين';
+const SERVER_NAME = 'مجتمع بني دربحه';
+const BG_IMAGE_URL =
+  'https://raw.githubusercontent.com/SUHAI8/Fahad-az/main/welcome-bg.png';
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildInvites,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+  ],
 });
 
-app.listen(PORT, () => {
-  console.log(`HTTP server listening on port ${PORT}`);
-});
+const invitesCache = new Map();
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
-const USER_TOKEN = process.env.DISCORD_TOKEN || process.env.TOKEN;
-const BOT_TOKEN = process.env.BOT_TOKEN;
-const CONFIG_FILE = "./config.json";
-
-if (!USER_TOKEN) {
-  console.error("Missing DISCORD_TOKEN (or TOKEN) environment variable.");
-  process.exit(1);
-}
-
-if (!BOT_TOKEN) {
-  console.error("Missing BOT_TOKEN environment variable.");
-  process.exit(1);
-}
-
-// تحميل أو حفظ آيدي الروم
-function loadAlertChannelId() {
-  try {
-    if (fs.existsSync(CONFIG_FILE)) {
-      const data = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
-      if (data.alertChannelId) return data.alertChannelId;
-    }
-  } catch (err) {
-    console.error("Error reading config.json:", err.message);
-  }
-  return process.env.ALERT_CHANNEL_ID || null;
-}
-
-function saveAlertChannelId(channelId) {
-  try {
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify({ alertChannelId: channelId }, null, 2));
-  } catch (err) {
-    console.error("Error saving config.json:", err.message);
-  }
-}
-
-let alertChannelId = loadAlertChannelId();
-
-// 1) عميل البوت الرسمي
-const botClient = new BotClient({
-  intents: [GatewayIntentBits.Guilds]
-});
-
-botClient.once("ready", async () => {
-  console.log(`Bot logged in as ${botClient.user.tag}`);
-
-  try {
-    const commands = [
-      new SlashCommandBuilder()
-        .setName("setroom")
-        .setDescription("تحديد الروم الذي تُرسل فيه تنبيهات المنشن")
-        .addChannelOption((option) =>
-          option
-            .setName("channel")
-            .setDescription("اختر الروم النصي للتنبيهات")
-            .addChannelTypes(ChannelType.GuildText)
-            .setRequired(true)
-        )
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-        .toJSON()
-    ];
-
-    const rest = new REST({ version: "10" }).setToken(BOT_TOKEN);
-    await rest.put(Routes.applicationCommands(botClient.user.id), {
-      body: commands
-    });
-
-    console.log("Slash command /setroom registered successfully.");
-  } catch (err) {
-    console.error("Failed to register slash command /setroom:", err.message);
+client.once('ready', async () => {
+  console.log(`Logged in as ${client.user.tag}`);
+  for (const [, guild] of client.guilds.cache) {
+    try {
+      const invites = await guild.invites.fetch();
+      invitesCache.set(
+        guild.id,
+        new Map(invites.map((i) => [i.code, i.uses]))
+      );
+    } catch {}
   }
 });
 
-botClient.on("interactionCreate", async (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
-
-  if (interaction.commandName === "setroom") {
-    const selectedChannel = interaction.options.getChannel("channel");
-    alertChannelId = selectedChannel.id;
-    saveAlertChannelId(alertChannelId);
-
-    await interaction.reply({
-      content: `✅ تم تحديد روم التنبيهات بنجاح: <#${alertChannelId}>\n*(ملاحظة: لتثبيت الروم بشكل دائم حتى بعد إعادة تشغيل Render، يفضّل وضع الآيدي \`${alertChannelId}\` في \`ALERT_CHANNEL_ID\`)*`,
-      ephemeral: true
-    });
-  }
+client.on('inviteCreate', (invite) => {
+  const guildInvites = invitesCache.get(invite.guild.id) || new Map();
+  guildInvites.set(invite.code, invite.uses);
+  invitesCache.set(invite.guild.id, guildInvites);
 });
 
-// 2) عميل حساب المراقبة
-const userClient = new SelfClient();
+async function buildWelcomeCard(member) {
+  const width = 1000;
+  const height = 560;
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
 
-userClient.on("ready", () => {
-  console.log(`Watcher account logged in as ${userClient.user.tag}`);
-});
-
-userClient.on("messageCreate", async (message) => {
+  ctx.fillStyle = '#14110e';
+  ctx.fillRect(0, 0, width, height);
   try {
-    if (!message.guild) return;
-    if (!message.author || message.author.id === userClient.user.id) return;
+    const bg = await loadImage(BG_IMAGE_URL);
+    ctx.drawImage(bg, 0, 0, width, height);
+  } catch {}
 
-    const isMentioned = message.mentions?.users?.has(userClient.user.id);
-    if (!isMentioned) return;
+  const avatarURL = member.user.displayAvatarURL({
+    extension: 'png',
+    size: 512,
+  });
+  const avatar = await loadImage(avatarURL);
+  const cx = 660;
+  const cy = 280;
+  const r = 145;
 
-    if (!alertChannelId) {
-      console.warn("No alert channel set yet. Use /setroom in Discord.");
-      return;
-    }
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
+  ctx.drawImage(avatar, cx - r, cy - r, r * 2, r * 2);
+  ctx.restore();
 
-    if (message.channel.id === alertChannelId) return;
+  ctx.strokeStyle = '#e5b84b';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
 
-    const alertChannel =
-      botClient.channels.cache.get(alertChannelId) ||
-      (await botClient.channels.fetch(alertChannelId).catch(() => null));
+  ctx.fillStyle = '#f5e6c4';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(member.user.username, cx, cy + r + 52);
 
-    if (!alertChannel || !alertChannel.isTextBased()) {
-      console.error("Alert channel not found or not text-based:", alertChannelId);
-      return;
-    }
+  return new AttachmentBuilder(canvas.toBuffer('image/png'), {
+    name: 'welcome.png',
+  });
+}
 
-    const messageLink = `https://discord.com/channels/${message.guild.id}/${message.channel.id}/${message.id}`;
-    const channelLink = `https://discord.com/channels/${message.guild.id}/${message.channel.id}`;
-    const preview = (message.content || "[مرفق أو إيمبد بدون نص]").slice(0, 250);
+client.on('guildMemberAdd', async (member) => {
+  const channel = member.guild.channels.cache.get(WELCOME_CHANNEL_ID);
+  if (!channel) return;
 
-    await alertChannel.send(
-      [
-        `🔔 **في واحد منشنك في الشات!**`,
-        `👤 **المرسل:** ${message.author.tag} (\`${message.author.id}\`)`,
-        `🏠 **السيرفر:** ${message.guild.name}`,
-        `💬 **الروم:** <#${message.channel.id}> ([رابط الروم](${channelLink}))`,
-        `📝 **الرسالة:** ${preview}`,
-        `🔗 **رابط الشات والرسالة:** ${messageLink}`
-      ].join("\n")
+  let inviterText = 'غير معروف';
+  try {
+    const newInvites = await member.guild.invites.fetch();
+    const oldInvites = invitesCache.get(member.guild.id) || new Map();
+    const used = newInvites.find(
+      (inv) => inv.uses > (oldInvites.get(inv.code) || 0)
     );
-  } catch (err) {
-    console.error("Failed to send mention alert:", err.message);
+    if (used?.inviter) inviterText = used.inviter.username;
+    invitesCache.set(
+      member.guild.id,
+      new Map(newInvites.map((i) => [i.code, i.uses]))
+    );
+  } catch {}
+
+  const card = await buildWelcomeCard(member);
+
+  const content = [
+    `أهلاً وسهلاً بك في ${SERVER_NAME} ، <@${member.id}> • |`,
+    `قبل المشاركة ، يرجى الاطلاع على القوانين هنا • | <#${RULES_CHANNEL_ID}> • |`,
+    `الانضمام تم بدعوة من ، ${inviterText} • |`,
+  ].join('\n');
+
+  await channel.send({ content, files: [card] });
+});
+
+client.on('messageCreate', async (message) => {
+  if (message.author.bot || !message.guild) return;
+  if (!message.content.startsWith(PREFIX)) return;
+
+  const withoutPrefix = message.content.slice(PREFIX.length).trim();
+  const spaceIndex = withoutPrefix.indexOf(' ');
+  const command = (
+    spaceIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, spaceIndex)
+  ).toLowerCase();
+  const rest =
+    spaceIndex === -1 ? '' : withoutPrefix.slice(spaceIndex + 1).trim();
+
+  if (command === 'dn') {
+    if (!message.member.permissions.has(PermissionFlagsBits.Administrator)) {
+      return message.reply('❌ هذا الأمر للأدمن فقط.');
+    }
+
+    const args = rest.split(/\s+/);
+    const target = args[0];
+    const dmText = rest.slice(target ? target.length : 0).trim();
+
+    if (!target || !dmText) {
+      return message.reply(
+        'الاستخدام: `!dn @شخص الرسالة` أو `!dn all الرسالة`'
+      );
+    }
+
+    if (target.toLowerCase() === 'all') {
+      await message.guild.members.fetch();
+      const members = message.guild.members.cache.filter((m) => !m.user.bot);
+
+      const statusMsg = await message.reply(
+        `⏳ جاري الإرسال إلى ${members.size} عضو...`
+      );
+      let sent = 0;
+      let failed = 0;
+
+      for (const [, member] of members) {
+        try {
+          await member.send(dmText);
+          sent++;
+        } catch {
+          failed++;
+        }
+        await sleep(1200);
+      }
+
+      return statusMsg.edit(
+        `✅ تم الإرسال: ${sent} | ❌ فشل (قافل الخاص): ${failed}`
+      );
+    }
+
+    const mentionedUser = message.mentions.users.first();
+    const member = mentionedUser
+      ? await message.guild.members.fetch(mentionedUser.id).catch(() => null)
+      : await message.guild.members.fetch(target).catch(() => null);
+
+    if (!member) {
+      return message.reply('❌ ما لقيت العضو. منشنه أو حط ID.');
+    }
+
+    try {
+      await member.send(dmText);
+      return message.reply(`✅ تم إرسال الرسالة في الخاص إلى ${member.user.tag}`);
+    } catch {
+      return message.reply(
+        '❌ ما قدرت أرسل له (ممكن مقفل الخاص أو مانع البوت).'
+      );
+    }
+  }
+
+  if (command === 'ارسال') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageMessages)) {
+      return message.reply('❌ ما عندك صلاحية استخدام هذا الأمر.');
+    }
+
+    const targetChannel = message.mentions.channels.first();
+    if (!targetChannel || !targetChannel.isTextBased()) {
+      return message.reply('الاستخدام: `!ارسال #الروم الكلام`');
+    }
+
+    const textToSend = rest.replace(/^<#\d+>\s*/, '').trim();
+    if (!textToSend) {
+      return message.reply('❌ اكتب الكلام بعد منشن الروم.');
+    }
+
+    try {
+      await targetChannel.send(textToSend);
+      return message.reply(`✅ تم الإرسال إلى ${targetChannel}`);
+    } catch {
+      return message.reply(
+        '❌ ما قدرت أرسل في هذا الروم (تحقق من صلاحيات البوت).'
+      );
+    }
   }
 });
 
-botClient.login(BOT_TOKEN).catch((err) => {
-  console.error("Bot login failed:", err.message);
-  process.exit(1);
-});
-
-userClient.login(USER_TOKEN).catch((err) => {
-  console.error("User watcher login failed:", err.message);
-  process.exit(1);
-});
+client.login(process.env.DISCORD_TOKEN);
