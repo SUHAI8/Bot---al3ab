@@ -78,6 +78,38 @@ client.on('messageCreate', async (message) => {
   const command = (spaceIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, spaceIndex)).toLowerCase();
   const rest = spaceIndex === -1 ? '' : withoutPrefix.slice(spaceIndex + 1).trim();
 
+  if (command === 'برق') {
+    const barqText = [
+      'برق <:barq:1584535929702453349>',
+      '',
+      'الرقم : `0507390936`',
+      '',
+      'الايبان : `SA8730100991107524238776`',
+      '',
+      'الاسم : `جمعان عبدالرحمن احمد الشهري`',
+      '',
+      'غرض التحويل : مصاريف شخصية',
+    ].join('\n');
+    return message.channel.send(barqText).catch(() => {});
+  }
+
+  if (command === 'برق') {
+    return message.channel.send('<:barq:1584535929702453349>').catch(() => {});
+  }
+
+  if (command === 'بايبال') {
+    const paypalText = [
+      'PayPal <:Paypal:1584536010799316992>',
+      '',
+      'الايميل : do73mk507@gmail.com',
+    ].join('\n');
+    return message.channel.send(paypalText).catch(() => {});
+  }
+
+  if (command === 'بايبال') {
+    return message.channel.send('<:Paypal:1584536010799316992>').catch(() => {});
+  }
+
   if (command === 'dn') {
     if (!message.member.permissions.has(PermissionFlagsBits.Administrator)) {
       return message.reply('❌ هذا الأمر للأدمن فقط.');
