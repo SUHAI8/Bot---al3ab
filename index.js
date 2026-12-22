@@ -13,7 +13,7 @@ const PREFIX = '!';
 const WELCOME_CHANNEL_ID = '1584559279791153243';
 const RULES_CHANNEL_ID = '1583262141249757214';
 const SERVER_NAME = ' حياك الله  ';
-const WELCOME_IMAGE_URL =
+const WELCOME_IMAGE_URL =https://i.ibb.co/1GQHGmcc/jpeg.jpg
   'https://raw.githubusercontent.com/SUHAI8/Fahad-az/main/welcome-bg.png';
 
 const client = new Client({
