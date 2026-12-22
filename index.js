@@ -30,6 +30,8 @@ const WELCOME_BG_SOURCE =
   process.env.WELCOME_BG_URL ||
   'https://cdn.imagetourls.com/uploads/tyImg/hVC4SP7B.png';
 
+const AUTO_CIRCLE = process.env.AUTO_CIRCLE === '1';
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -42,6 +44,7 @@ const client = new Client({
 });
 
 const invitesCache = new Map();
+const recentWelcomes = new Set();
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
 async function drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius) {
@@ -64,19 +67,82 @@ async function drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius) {
   ctx.restore();
 }
 
+async function detectWhiteCircle(bg) {
+  const probe = createCanvas(bg.width, bg.height);
+  const pctx = probe.getContext('2d');
+  pctx.drawImage(bg, 0, 0, bg.width, bg.height);
+
+  const width = bg.width;
+  const height = bg.height;
+  const { data } = pctx.getImageData(0, 0, width, height);
+
+  const minX = Math.floor(width * 0.18);
+  const maxX = Math.floor(width * 0.52);
+  const minY = Math.floor(height * 0.08);
+  const maxY = Math.floor(height * 0.92);
+
+  const isWhite = (x, y) => {
+    const i = (y * width + x) * 4;
+    return (
+      data[i] > 235 &&
+      data[i + 1] > 235 &&
+      data[i + 2] > 235 &&
+      data[i + 3] > 200
+    );
+  };
+
+  let sumX = 0;
+  let sumY = 0;
+  let count = 0;
+
+  for (let y = minY; y < maxY; y++) {
+    for (let x = minX; x < maxX; x++) {
+      if (isWhite(x, y)) {
+        sumX += x;
+        sumY += y;
+        count++;
+      }
+    }
+  }
+
+  if (count < 500) {
+    return {
+      centerX: width * 0.325,
+      centerY: height * 0.495,
+      radius: height * 0.425,
+    };
+  }
+
+  const centerX = sumX / count;
+  const centerY = sumY / count;
+  const radius = Math.sqrt(count / Math.PI) * 0.99;
+
+  return { centerX, centerY, radius };
+}
+
 async function buildWelcomeCard(avatarUrl) {
   const bg = await loadImage(WELCOME_BG_SOURCE);
   const canvas = createCanvas(bg.width, bg.height);
   const ctx = canvas.getContext('2d');
 
+  // وزنية مضبوطة على الدائرة البيضاء في v4ult STORE (أو تلقائية إذا فعّلت AUTO_CIRCLE=1)
+  const circle = AUTO_CIRCLE
+    ? await detectWhiteCircle(bg)
+    : {
+        centerX: bg.width * 0.325,
+        centerY: bg.height * 0.495,
+        radius: bg.height * 0.425,
+      };
+
+  // نرسم الخلفية أولاً ثم ندمج الأفاتار داخل الدائرة بدون تغطية النصوص
   ctx.drawImage(bg, 0, 0, bg.width, bg.height);
-
-  // وزن نهائي على الدائرة البيضاء في شعار v4ult STORE
-  const centerX = bg.width * 0.315;
-  const centerY = bg.height * 0.485;
-  const radius = bg.height * 0.41;
-
-  await drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius);
+  await drawAvatarInCircle(
+    ctx,
+    avatarUrl,
+    circle.centerX,
+    circle.centerY,
+    circle.radius
+  );
 
   return canvas.toBuffer('image/png');
 }
@@ -134,8 +200,6 @@ client.on('inviteCreate', (invite) => {
   invitesCache.set(invite.guild.id, map);
 });
 
-const recentWelcomes = new Set();
-
 client.on('guildMemberAdd', async (member) => {
   const dedupeKey = `${member.guild.id}:${member.id}`;
   if (recentWelcomes.has(dedupeKey)) return;
@@ -151,9 +215,14 @@ client.on('guildMemberAdd', async (member) => {
   try {
     const newInvites = await member.guild.invites.fetch();
     const oldInvites = invitesCache.get(member.guild.id) || new Map();
-    const used = newInvites.find((inv) => inv.uses > (oldInvites.get(inv.code) || 0));
+    const used = newInvites.find(
+      (inv) => inv.uses > (oldInvites.get(inv.code) || 0)
+    );
     if (used?.inviter) inviterText = used.inviter.username;
-    invitesCache.set(member.guild.id, new Map(newInvites.map((i) => [i.code, i.uses])));
+    invitesCache.set(
+      member.guild.id,
+      new Map(newInvites.map((i) => [i.code, i.uses]))
+    );
   } catch {}
 
   const content = [
@@ -189,7 +258,9 @@ client.on('messageCreate', async (message) => {
 
   const withoutPrefix = message.content.slice(PREFIX.length).trim();
   const spaceIndex = withoutPrefix.indexOf(' ');
-  const command = (spaceIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, spaceIndex)).toLowerCase();
+  const command = (
+    spaceIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, spaceIndex)
+  ).toLowerCase();
   const rest = spaceIndex === -1 ? '' : withoutPrefix.slice(spaceIndex + 1).trim();
 
   if (command === 'برق') {
@@ -229,15 +300,25 @@ client.on('messageCreate', async (message) => {
     const args = rest.split(/\s+/);
     const target = args[0];
     const dmText = rest.slice(target ? target.length : 0).trim();
-    if (!target || !dmText) return message.reply('الاستخدام: `!dn @شخص الرسالة` أو `!dn all الرسالة`');
+    if (!target || !dmText) {
+      return message.reply('الاستخدام: `!dn @شخص الرسالة` أو `!dn all الرسالة`');
+    }
 
     if (target.toLowerCase() === 'all') {
       await message.guild.members.fetch();
       const members = message.guild.members.cache.filter((m) => !m.user.bot);
-      const statusMsg = await message.reply(`⏳ جاري الإرسال إلى ${members.size} عضو...`);
-      let sent = 0, failed = 0;
+      const statusMsg = await message.reply(
+        `⏳ جاري الإرسال إلى ${members.size} عضو...`
+      );
+      let sent = 0;
+      let failed = 0;
       for (const [, member] of members) {
-        try { await member.send(dmText); sent++; } catch { failed++; }
+        try {
+          await member.send(dmText);
+          sent++;
+        } catch {
+          failed++;
+        }
         await sleep(1200);
       }
       return statusMsg.edit(`✅ تم الإرسال: ${sent} | ❌ فشل: ${failed}`);
