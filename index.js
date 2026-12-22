@@ -30,8 +30,6 @@ const WELCOME_BG_SOURCE =
   process.env.WELCOME_BG_URL ||
   'https://cdn.imagetourls.com/uploads/tyImg/hVC4SP7B.png';
 
-const AUTO_CIRCLE = process.env.AUTO_CIRCLE === '1';
-
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -47,102 +45,53 @@ const invitesCache = new Map();
 const recentWelcomes = new Set();
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
-async function drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius) {
+// عدّل الثلاث قيم ذي فقط إذا احتجت: cx, cy, r (نسب من أبعاد الخلفية)
+function getCircleConfig(bg, override = {}) {
+  return {
+    cx: bg.width * (override.cx ?? 0.32),
+    cy: bg.height * (override.cy ?? 0.49),
+    r: bg.height * (override.r ?? 0.43),
+  };
+}
+
+async function drawAvatarCover(ctx, avatarUrl, cx, cy, r) {
   const avatar = await loadImage(avatarUrl);
-  const diameter = radius * 2;
+  const size = r * 2;
+  const scale = Math.max(size / avatar.width, size / avatar.height);
+  const drawW = avatar.width * scale;
+  const drawH = avatar.height * scale;
 
   ctx.save();
   ctx.beginPath();
-  ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
-  ctx.closePath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.clip();
-
-  const scale = Math.max(diameter / avatar.width, diameter / avatar.height);
-  const drawW = avatar.width * scale;
-  const drawH = avatar.height * scale;
-  const drawX = centerX - drawW / 2;
-  const drawY = centerY - drawH / 2;
-
-  ctx.drawImage(avatar, drawX, drawY, drawW, drawH);
+  ctx.drawImage(avatar, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
   ctx.restore();
 }
 
-async function detectWhiteCircle(bg) {
-  const probe = createCanvas(bg.width, bg.height);
-  const pctx = probe.getContext('2d');
-  pctx.drawImage(bg, 0, 0, bg.width, bg.height);
-
-  const width = bg.width;
-  const height = bg.height;
-  const { data } = pctx.getImageData(0, 0, width, height);
-
-  const minX = Math.floor(width * 0.18);
-  const maxX = Math.floor(width * 0.52);
-  const minY = Math.floor(height * 0.08);
-  const maxY = Math.floor(height * 0.92);
-
-  const isWhite = (x, y) => {
-    const i = (y * width + x) * 4;
-    return (
-      data[i] > 235 &&
-      data[i + 1] > 235 &&
-      data[i + 2] > 235 &&
-      data[i + 3] > 200
-    );
-  };
-
-  let sumX = 0;
-  let sumY = 0;
-  let count = 0;
-
-  for (let y = minY; y < maxY; y++) {
-    for (let x = minX; x < maxX; x++) {
-      if (isWhite(x, y)) {
-        sumX += x;
-        sumY += y;
-        count++;
-      }
-    }
-  }
-
-  if (count < 500) {
-    return {
-      centerX: width * 0.325,
-      centerY: height * 0.495,
-      radius: height * 0.425,
-    };
-  }
-
-  const centerX = sumX / count;
-  const centerY = sumY / count;
-  const radius = Math.sqrt(count / Math.PI) * 0.99;
-
-  return { centerX, centerY, radius };
-}
-
-async function buildWelcomeCard(avatarUrl) {
+async function buildWelcomeCard(avatarUrl, override = {}) {
   const bg = await loadImage(WELCOME_BG_SOURCE);
   const canvas = createCanvas(bg.width, bg.height);
   const ctx = canvas.getContext('2d');
 
-  // وزنية مضبوطة على الدائرة البيضاء في v4ult STORE (أو تلقائية إذا فعّلت AUTO_CIRCLE=1)
-  const circle = AUTO_CIRCLE
-    ? await detectWhiteCircle(bg)
-    : {
-        centerX: bg.width * 0.325,
-        centerY: bg.height * 0.495,
-        radius: bg.height * 0.425,
-      };
+  const { cx, cy, r } = getCircleConfig(bg, override);
 
-  // نرسم الخلفية أولاً ثم ندمج الأفاتار داخل الدائرة بدون تغطية النصوص
+  // 1. نرسم الخلفية أولاً
   ctx.drawImage(bg, 0, 0, bg.width, bg.height);
-  await drawAvatarInCircle(
-    ctx,
-    avatarUrl,
-    circle.centerX,
-    circle.centerY,
-    circle.radius
-  );
+
+  // 2. نفرّغ الدائرة البيضاء من الخلفية عشان ما يطلع أي حواف بيضاء
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 3. نرسم الأفاتار تحت الخلفية المفرّغة (فالشكل البني يغطي الحواف بدقة)
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-over';
+  await drawAvatarCover(ctx, avatarUrl, cx, cy, r * 1.03);
+  ctx.restore();
 
   return canvas.toBuffer('image/png');
 }
@@ -262,6 +211,25 @@ client.on('messageCreate', async (message) => {
     spaceIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, spaceIndex)
   ).toLowerCase();
   const rest = spaceIndex === -1 ? '' : withoutPrefix.slice(spaceIndex + 1).trim();
+
+  // أمر اختبار سريع بدون دخول حساب جديد: !وزن 0.32 0.49 0.43
+  if (command === 'وزن') {
+    if (!message.member.permissions.has(PermissionFlagsBits.Administrator)) {
+      return message.reply('❌ للأدمن فقط.');
+    }
+    const [cx, cy, r] = rest.split(/\s+/).map(Number);
+    const avatarUrl = message.author.displayAvatarURL({
+      extension: 'png',
+      size: 512,
+    });
+    const buffer = await buildWelcomeCard(avatarUrl, {
+      cx: Number.isFinite(cx) ? cx : undefined,
+      cy: Number.isFinite(cy) ? cy : undefined,
+      r: Number.isFinite(r) ? r : undefined,
+    });
+    const file = new AttachmentBuilder(buffer, { name: 'test-welcome.png' });
+    return message.reply({ files: [file] }).catch(() => {});
+  }
 
   if (command === 'برق') {
     return message.channel
