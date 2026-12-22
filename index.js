@@ -71,10 +71,10 @@ async function buildWelcomeCard(avatarUrl) {
 
   ctx.drawImage(bg, 0, 0, bg.width, bg.height);
 
-  // كبّرنا نصف القطر ليغطي الدائرة البيضاء بالكامل
-  const radius = Math.min(bg.width, bg.height) * 0.36;
-  const centerX = bg.width * 0.38;
+  // وزن الدائرة على الدائرة البيضاء في شعار v4ult STORE
+  const centerX = bg.width * 0.34;
   const centerY = bg.height * 0.5;
+  const radius = bg.height * 0.44;
 
   await drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius);
 
