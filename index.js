@@ -13,6 +13,11 @@ const PREFIX = '!';
 const WELCOME_CHANNEL_ID = '1584559279791153243';
 const RULES_CHANNEL_ID = '1583262141249757214';
 const VOICE_CHANNEL_ID = '1584823613314564156';
+const REACT_CHANNEL_IDS = new Set([
+  '1584532857135829003',
+  '1584532897191436399',
+]);
+const AUTO_REACTION = '<:yes:1584535201852162048>';
 const SERVER_NAME = 'حياك الله';
 
 const client = new Client({
@@ -99,7 +104,7 @@ client.on('guildMemberAdd', async (member) => {
 
   const content = [
     `أهلاً وسهلاً بك في ${SERVER_NAME} ، <@${member.id}> • |`,
-    `قبل المشاركة ، يرجى الاطلاع على القوانين هنا • | <#${RULES_CHANNEL_ID}> • |`,
+    `يرجى الاطلاع على القوانين هنا • | <#${RULES_CHANNEL_ID}> • |`,
     `الانضمام تم بدعوة من ، ${inviterText} • |`,
   ].join('\n');
 
@@ -107,7 +112,13 @@ client.on('guildMemberAdd', async (member) => {
 });
 
 client.on('messageCreate', async (message) => {
-  if (message.author.bot || !message.guild || !message.content.startsWith(PREFIX)) return;
+  if (message.author.bot || !message.guild) return;
+
+  if (REACT_CHANNEL_IDS.has(message.channel.id)) {
+    await message.react(AUTO_REACTION).catch(() => {});
+  }
+
+  if (!message.content.startsWith(PREFIX)) return;
 
   const withoutPrefix = message.content.slice(PREFIX.length).trim();
   const spaceIndex = withoutPrefix.indexOf(' ');
