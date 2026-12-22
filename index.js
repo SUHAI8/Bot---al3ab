@@ -26,7 +26,6 @@ const REACT_CHANNELS = new Map([
 const PREVIEW_EMOJI = '<a:Heart:1584538589956415498>';
 const SERVER_NAME = 'حياك الله';
 
-// رابط خلفية الشعار المباشر (ويمكن تغييره عبر متغير البيئة WELCOME_BG_URL)
 const WELCOME_BG_SOURCE =
   process.env.WELCOME_BG_URL ||
   'https://cdn.imagetourls.com/uploads/tyImg/hVC4SP7B.png';
@@ -55,7 +54,6 @@ async function drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius) {
   ctx.closePath();
   ctx.clip();
 
-  // قص مركزي (cover) عشان الصورة تملى الدائرة بدون تمطيط
   const scale = Math.max(diameter / avatar.width, diameter / avatar.height);
   const drawW = avatar.width * scale;
   const drawH = avatar.height * scale;
@@ -71,23 +69,14 @@ async function buildWelcomeCard(avatarUrl) {
   const canvas = createCanvas(bg.width, bg.height);
   const ctx = canvas.getContext('2d');
 
-  // 1. رسم خلفية الشعار
   ctx.drawImage(bg, 0, 0, bg.width, bg.height);
 
-  // 2. قياسات الدائرة (عدّل النسب حسب مقاس خلفيتك إذا احتجت)
-  const radius = Math.min(bg.width, bg.height) * 0.24;
-  const centerX = bg.width * 0.36;
+  // كبّرنا نصف القطر ليغطي الدائرة البيضاء بالكامل
+  const radius = Math.min(bg.width, bg.height) * 0.36;
+  const centerX = bg.width * 0.38;
   const centerY = bg.height * 0.5;
 
-  // 3. قص دائري متطابق مع المقاس + رسم أفاتار العضو
   await drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius);
-
-  // 4. إطار خفيف حول الدائرة
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, radius, 0, Math.PI * 2, false);
-  ctx.lineWidth = Math.max(4, radius * 0.04);
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.stroke();
 
   return canvas.toBuffer('image/png');
 }
@@ -145,7 +134,14 @@ client.on('inviteCreate', (invite) => {
   invitesCache.set(invite.guild.id, map);
 });
 
+const recentWelcomes = new Set();
+
 client.on('guildMemberAdd', async (member) => {
+  const dedupeKey = `${member.guild.id}:${member.id}`;
+  if (recentWelcomes.has(dedupeKey)) return;
+  recentWelcomes.add(dedupeKey);
+  setTimeout(() => recentWelcomes.delete(dedupeKey), 10000);
+
   const channel =
     member.guild.channels.cache.get(WELCOME_CHANNEL_ID) ||
     (await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null));
