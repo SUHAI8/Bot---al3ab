@@ -20,6 +20,11 @@ const REACT_CHANNELS = new Map([
 const PREVIEW_EMOJI = '<a:Heart:1584538589956415498>';
 const SERVER_NAME = 'حياك الله';
 
+// خيار صورة الترحيب: حط رابط مباشر (يفضّل Raw من GitHub) أو اتركه فارغ '' لإرسال النص فقط
+const WELCOME_IMAGE_URL =
+  process.env.WELCOME_IMAGE_URL ||
+  'https://raw.githubusercontent.com/USER/REPO/main/assets/v4ult-store.png';
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -108,7 +113,12 @@ client.on('guildMemberAdd', async (member) => {
     `الانضمام تم بدعوة من ، ${inviterText} • |`,
   ].join('\n');
 
-  await channel.send(content).catch(() => {});
+  const payload = { content };
+  if (WELCOME_IMAGE_URL && /^https?:\/\//i.test(WELCOME_IMAGE_URL)) {
+    payload.files = [WELCOME_IMAGE_URL];
+  }
+
+  await channel.send(payload).catch(() => {});
 });
 
 client.on('messageCreate', async (message) => {
