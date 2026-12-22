@@ -45,6 +45,27 @@ const client = new Client({
 const invitesCache = new Map();
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
+async function drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius) {
+  const avatar = await loadImage(avatarUrl);
+  const diameter = radius * 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
+
+  // قص مركزي (cover) عشان الصورة تملى الدائرة بدون تمطيط
+  const scale = Math.max(diameter / avatar.width, diameter / avatar.height);
+  const drawW = avatar.width * scale;
+  const drawH = avatar.height * scale;
+  const drawX = centerX - drawW / 2;
+  const drawY = centerY - drawH / 2;
+
+  ctx.drawImage(avatar, drawX, drawY, drawW, drawH);
+  ctx.restore();
+}
+
 async function buildWelcomeCard(avatarUrl) {
   const bg = await loadImage(WELCOME_BG_SOURCE);
   const canvas = createCanvas(bg.width, bg.height);
@@ -58,15 +79,8 @@ async function buildWelcomeCard(avatarUrl) {
   const centerX = bg.width * 0.36;
   const centerY = bg.height * 0.5;
 
-  // 3. قص دائري + رسم أفاتار العضو
-  const avatar = await loadImage(avatarUrl);
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, radius, 0, Math.PI * 2, true);
-  ctx.closePath();
-  ctx.clip();
-  ctx.drawImage(avatar, centerX - radius, centerY - radius, radius * 2, radius * 2);
-  ctx.restore();
+  // 3. قص دائري متطابق مع المقاس + رسم أفاتار العضو
+  await drawAvatarInCircle(ctx, avatarUrl, centerX, centerY, radius);
 
   // 4. إطار خفيف حول الدائرة
   ctx.beginPath();
