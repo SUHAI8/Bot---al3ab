@@ -1,6 +1,11 @@
 require('dotenv').config();
 const http = require('http');
-const { Client, GatewayIntentBits, PermissionFlagsBits } = require('discord.js');
+const {
+  Client,
+  GatewayIntentBits,
+  PermissionFlagsBits,
+  EmbedBuilder,
+} = require('discord.js');
 
 http
   .createServer((req, res) => {
@@ -20,10 +25,10 @@ const REACT_CHANNELS = new Map([
 const PREVIEW_EMOJI = '<a:Heart:1584538589956415498>';
 const SERVER_NAME = 'حياك الله';
 
-// خيار صورة الترحيب: حط رابط مباشر (يفضّل Raw من GitHub) أو اتركه فارغ '' لإرسال النص فقط
+// حط هنا رابط الصورة المباشر فقط (يفتح صورة مباشرة بدون صفحة ويب)
 const WELCOME_IMAGE_URL =
   process.env.WELCOME_IMAGE_URL ||
-  'https://raw.githubusercontent.com/USER/REPO/main/assets/v4ult-store.png';
+  'https://cdn.imagetourls.com/uploads/tyImg/hVC4SP7B.png';
 
 const client = new Client({
   intents: [
@@ -114,8 +119,12 @@ client.on('guildMemberAdd', async (member) => {
   ].join('\n');
 
   const payload = { content };
+
   if (WELCOME_IMAGE_URL && /^https?:\/\//i.test(WELCOME_IMAGE_URL)) {
-    payload.files = [WELCOME_IMAGE_URL];
+    const embed = new EmbedBuilder()
+      .setColor('#6E5748')
+      .setImage(WELCOME_IMAGE_URL);
+    payload.embeds = [embed];
   }
 
   await channel.send(payload).catch(() => {});
