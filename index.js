@@ -256,8 +256,7 @@ client.on('messageCreate', async (message) => {
 
   if (command === 'دفع') {
     const embed = new EmbedBuilder()
-      .setTitle('Payment Methods')
-      .setDescription('Choose your payment method from the menu below.')
+      .setDescription('اختر طريقة دفعك ، بعد التحويل يرجى إرسال الإيصال')
       .setColor(0x2b2d31);
 
     const row = new ActionRowBuilder().addComponents(
