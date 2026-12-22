@@ -214,7 +214,7 @@ client.on('interactionCreate', async (interaction) => {
   if (choice === 'paypal') {
     return interaction.reply({
       content: [
-        'PayPal <:Paypal:1584536010799316992>',
+        'PayPal <:Paypal:1584896110034559046>',
         '',
         `Email : \`${PAYMENT_INFO.paypalEmail}\``,
       ].join('\n'),
@@ -273,6 +273,7 @@ client.on('messageCreate', async (message) => {
             label: 'PayPal',
             description: 'Show Email',
             value: 'paypal',
+            emoji: { id: '1584896110034559046', name: 'Paypal' },
           },
         ])
     );
@@ -317,7 +318,7 @@ client.on('messageCreate', async (message) => {
     return message.channel
       .send(
         [
-          'PayPal <:Paypal:1584536010799316992>',
+          'PayPal <:Paypal:1584896110034559046>',
           '',
           `Email : \`${PAYMENT_INFO.paypalEmail}\``,
         ].join('\n')
