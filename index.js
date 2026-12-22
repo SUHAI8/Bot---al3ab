@@ -10,11 +10,9 @@ http
   .listen(process.env.PORT || 10000);
 
 const PREFIX = '!';
-const WELCOME_CHANNEL_ID = '1584539489827815494';
+const WELCOME_CHANNEL_ID = '1584559279791153243';
 const RULES_CHANNEL_ID = '1583262141249757214';
 const SERVER_NAME = 'حياك الله';
-const WELCOME_IMAGE_URL =
-  'https://raw.githubusercontent.com/SUHAI8/Fahad-az/main/welcome-bg.png';
 
 const client = new Client({
   intents: [
@@ -46,7 +44,9 @@ client.on('inviteCreate', (invite) => {
 });
 
 client.on('guildMemberAdd', async (member) => {
-  const channel = member.guild.channels.cache.get(WELCOME_CHANNEL_ID);
+  const channel =
+    member.guild.channels.cache.get(WELCOME_CHANNEL_ID) ||
+    (await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null));
   if (!channel) return;
 
   let inviterText = 'غير معروف';
@@ -62,7 +62,6 @@ client.on('guildMemberAdd', async (member) => {
     `أهلاً وسهلاً بك في ${SERVER_NAME} ، <@${member.id}> • |`,
     `قبل المشاركة ، يرجى الاطلاع على القوانين هنا • | <#${RULES_CHANNEL_ID}> • |`,
     `الانضمام تم بدعوة من ، ${inviterText} • |`,
-    WELCOME_IMAGE_URL,
   ].join('\n');
 
   await channel.send(content).catch(() => {});
