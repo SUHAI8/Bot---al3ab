@@ -10,8 +10,8 @@ http
   .listen(process.env.PORT || 10000);
 
 const PREFIX = '!';
-const WELCOME_CHANNEL_ID = 'ID_روم_الترحيب';
-const RULES_CHANNEL_ID = 'ID_روم_القوانين';
+const WELCOME_CHANNEL_ID = '1584539489827815494';
+const RULES_CHANNEL_ID = '1583262141249757214';
 const SERVER_NAME = 'حياك الله';
 const WELCOME_IMAGE_URL =
   'https://raw.githubusercontent.com/SUHAI8/Fahad-az/main/welcome-bg.png';
