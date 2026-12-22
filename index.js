@@ -17,7 +17,7 @@ const REACT_CHANNEL_IDS = new Set([
   '1584532857135829003',
   '1584532897191436399',
 ]);
-const AUTO_REACTION = '<:yes:1584535201852162048>';
+const AUTO_REACTION = '<a:Heart:1584538589956415498>';
 const SERVER_NAME = 'حياك الله';
 
 const client = new Client({
