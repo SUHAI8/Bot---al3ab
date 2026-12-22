@@ -71,27 +71,30 @@ async function drawAvatarCover(ctx, avatarUrl, cx, cy, r) {
 
 async function buildWelcomeCard(avatarUrl, override = {}) {
   const bg = await loadImage(WELCOME_BG_SOURCE);
-  const canvas = createCanvas(bg.width, bg.height);
-  const ctx = canvas.getContext('2d');
-
   const { cx, cy, r } = getCircleConfig(bg, override);
 
-  // 1. نرسم الخلفية أولاً
-  ctx.drawImage(bg, 0, 0, bg.width, bg.height);
+  // 1. طبقة الأفاتار أولاً (نكبر r شوي عشان يغطي أي حافة تحت الخلفية)
+  const avatarLayer = createCanvas(bg.width, bg.height);
+  const actx = avatarLayer.getContext('2d');
+  await drawAvatarCover(actx, avatarUrl, cx, cy, r * 1.04);
 
-  // 2. نفرّغ الدائرة البيضاء من الخلفية عشان ما يطلع أي حواف بيضاء
-  ctx.save();
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // 2. طبقة الخلفية مع تفريغ الدائرة البيضاء نفسها
+  const bgLayer = createCanvas(bg.width, bg.height);
+  const bctx = bgLayer.getContext('2d');
+  bctx.drawImage(bg, 0, 0, bg.width, bg.height);
 
-  // 3. نرسم الأفاتار تحت الخلفية المفرّغة (فالشكل البني يغطي الحواف بدقة)
-  ctx.save();
-  ctx.globalCompositeOperation = 'destination-over';
-  await drawAvatarCover(ctx, avatarUrl, cx, cy, r * 1.03);
-  ctx.restore();
+  bctx.save();
+  bctx.globalCompositeOperation = 'destination-out';
+  bctx.beginPath();
+  bctx.arc(cx, cy, r, 0, Math.PI * 2);
+  bctx.fill();
+  bctx.restore();
+
+  // 3. دمج نهائي نظيف: الأفاتار تحت، والخلفية المفرّغة فوقه
+  const canvas = createCanvas(bg.width, bg.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(avatarLayer, 0, 0);
+  ctx.drawImage(bgLayer, 0, 0);
 
   return canvas.toBuffer('image/png');
 }
