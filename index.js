@@ -25,7 +25,8 @@ const REACT_CHANNELS = new Map([
 const PREVIEW_EMOJI = '<a:Heart:1584538589956415498>';
 const SERVER_NAME = 'حياك الله';
 
-// حط هنا رابط الصورة المباشر فقط (يفتح صورة مباشرة بدون صفحة ويب)
+// اختياري: حط هنا رابط الشعار لو تبيه يظهر صغير في الزاوية، أو اتركه '' لحذفه
+const SHOW_STORE_THUMBNAIL = false;
 const WELCOME_IMAGE_URL =
   process.env.WELCOME_IMAGE_URL ||
   'https://cdn.imagetourls.com/uploads/tyImg/hVC4SP7B.png';
@@ -118,16 +119,24 @@ client.on('guildMemberAdd', async (member) => {
     `الانضمام تم بدعوة من ، ${inviterText} • |`,
   ].join('\n');
 
-  const payload = { content };
+  const avatarUrl = member.user.displayAvatarURL({
+    extension: 'png',
+    size: 512,
+  });
 
-  if (WELCOME_IMAGE_URL && /^https?:\/\//i.test(WELCOME_IMAGE_URL)) {
-    const embed = new EmbedBuilder()
-      .setColor('#6E5748')
-      .setImage(WELCOME_IMAGE_URL);
-    payload.embeds = [embed];
+  const embed = new EmbedBuilder()
+    .setColor('#6E5748')
+    .setImage(avatarUrl);
+
+  if (
+    SHOW_STORE_THUMBNAIL &&
+    WELCOME_IMAGE_URL &&
+    /^https?:\/\//i.test(WELCOME_IMAGE_URL)
+  ) {
+    embed.setThumbnail(WELCOME_IMAGE_URL);
   }
 
-  await channel.send(payload).catch(() => {});
+  await channel.send({ content, embeds: [embed] }).catch(() => {});
 });
 
 client.on('messageCreate', async (message) => {
