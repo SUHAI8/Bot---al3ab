@@ -12,6 +12,7 @@ http
 const PREFIX = '!';
 const WELCOME_CHANNEL_ID = '1584559279791153243';
 const RULES_CHANNEL_ID = '1583262141249757214';
+const VOICE_CHANNEL_ID = '1584823613314564156';
 const SERVER_NAME = 'حياك الله';
 
 const client = new Client({
@@ -21,19 +22,57 @@ const client = new Client({
     GatewayIntentBits.GuildInvites,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildVoiceStates,
   ],
 });
 
 const invitesCache = new Map();
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
+async function joinVoiceMutedDeafened() {
+  const voiceChannel =
+    client.channels.cache.get(VOICE_CHANNEL_ID) ||
+    (await client.channels.fetch(VOICE_CHANNEL_ID).catch(() => null));
+
+  if (!voiceChannel || !voiceChannel.isVoiceBased()) {
+    console.log('VOICE: الروم الصوتي غير موجود أو غير صالح.');
+    return;
+  }
+
+  try {
+    await voiceChannel.guild.shard.send({
+      op: 4,
+      d: {
+        guild_id: voiceChannel.guild.id,
+        channel_id: voiceChannel.id,
+        self_mute: true,
+        self_deaf: true,
+      },
+    });
+    console.log(`VOICE: دخلت ${voiceChannel.id} بميوت ودفن.`);
+  } catch (err) {
+    console.error('VOICE ERROR:', err?.message || err);
+  }
+}
+
 client.once('ready', async () => {
   console.log(`ONLINE: ${client.user.tag}`);
+
   for (const [, guild] of client.guilds.cache) {
     try {
       const invites = await guild.invites.fetch();
       invitesCache.set(guild.id, new Map(invites.map((i) => [i.code, i.uses])));
     } catch {}
+  }
+
+  await joinVoiceMutedDeafened();
+});
+
+client.on('voiceStateUpdate', async (oldState, newState) => {
+  if (newState.member?.id !== client.user?.id) return;
+  if (newState.channelId !== VOICE_CHANNEL_ID) {
+    await sleep(2000);
+    await joinVoiceMutedDeafened();
   }
 });
 
