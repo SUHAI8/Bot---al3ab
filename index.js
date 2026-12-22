@@ -6,6 +6,9 @@ const {
   GatewayIntentBits,
   PermissionFlagsBits,
   AttachmentBuilder,
+  EmbedBuilder,
+  ActionRowBuilder,
+  StringSelectMenuBuilder,
 } = require('discord.js');
 
 http
@@ -26,6 +29,14 @@ const REACT_CHANNELS = new Map([
 const PREVIEW_EMOJI = '<a:Heart:1584538589956415498>';
 const SERVER_NAME = 'حياك الله';
 
+const PAYMENT_INFO = {
+  barqName: 'جمعان عبدالرحمن احمد الشهري',
+  barqPhone: '0507390936',
+  barqIban: 'SA8730100991107524238776',
+  barqPurpose: 'مصاريف شخصية',
+  paypalEmail: 'do73mk507@gmail.com',
+};
+
 const WELCOME_BG_SOURCE =
   process.env.WELCOME_BG_URL ||
   'https://cdn.imagetourls.com/uploads/tyImg/hVC4SP7B.png';
@@ -45,7 +56,6 @@ const invitesCache = new Map();
 const recentWelcomes = new Set();
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
-// عدّل الثلاث قيم ذي فقط إذا احتجت: cx, cy, r (نسب من أبعاد الخلفية)
 function getCircleConfig(bg, override = {}) {
   return {
     cx: bg.width * (override.cx ?? 0.32),
@@ -73,12 +83,10 @@ async function buildWelcomeCard(avatarUrl, override = {}) {
   const bg = await loadImage(WELCOME_BG_SOURCE);
   const { cx, cy, r } = getCircleConfig(bg, override);
 
-  // 1. طبقة الأفاتار أولاً (نكبر r شوي عشان يغطي أي حافة تحت الخلفية)
   const avatarLayer = createCanvas(bg.width, bg.height);
   const actx = avatarLayer.getContext('2d');
   await drawAvatarCover(actx, avatarUrl, cx, cy, r * 1.04);
 
-  // 2. طبقة الخلفية مع تفريغ الدائرة البيضاء نفسها
   const bgLayer = createCanvas(bg.width, bg.height);
   const bctx = bgLayer.getContext('2d');
   bctx.drawImage(bg, 0, 0, bg.width, bg.height);
@@ -90,7 +98,6 @@ async function buildWelcomeCard(avatarUrl, override = {}) {
   bctx.fill();
   bctx.restore();
 
-  // 3. دمج نهائي نظيف: الأفاتار تحت، والخلفية المفرّغة فوقه
   const canvas = createCanvas(bg.width, bg.height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(avatarLayer, 0, 0);
@@ -198,6 +205,38 @@ client.on('guildMemberAdd', async (member) => {
   }
 });
 
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isStringSelectMenu()) return;
+  if (interaction.customId !== 'pay_select') return;
+
+  const choice = interaction.values[0];
+
+  if (choice === 'paypal') {
+    return interaction.reply({
+      content: [
+        'PayPal <:Paypal:1584536010799316992>',
+        '',
+        `Email : \`${PAYMENT_INFO.paypalEmail}\``,
+      ].join('\n'),
+      ephemeral: true,
+    });
+  }
+
+  if (choice === 'barq') {
+    return interaction.reply({
+      content: [
+        'Barq <:barq:1584535929702453349>',
+        '',
+        `Phone : \`${PAYMENT_INFO.barqPhone}\``,
+        `IBAN : \`${PAYMENT_INFO.barqIban}\``,
+        `Name : \`${PAYMENT_INFO.barqName}\``,
+        `Purpose : ${PAYMENT_INFO.barqPurpose}`,
+      ].join('\n'),
+      ephemeral: true,
+    });
+  }
+});
+
 client.on('messageCreate', async (message) => {
   if (message.author.bot || !message.guild) return;
 
@@ -215,7 +254,33 @@ client.on('messageCreate', async (message) => {
   ).toLowerCase();
   const rest = spaceIndex === -1 ? '' : withoutPrefix.slice(spaceIndex + 1).trim();
 
-  // أمر اختبار سريع بدون دخول حساب جديد: !وزن 0.32 0.49 0.43
+  if (command === 'دفع') {
+    const embed = new EmbedBuilder()
+      .setTitle('Payment Methods')
+      .setDescription('Choose your payment method from the menu below.')
+      .setColor(0x2b2d31);
+
+    const row = new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId('pay_select')
+        .setPlaceholder('Select payment method...')
+        .addOptions([
+          {
+            label: 'Barq',
+            description: 'Show Phone, Name & IBAN',
+            value: 'barq',
+          },
+          {
+            label: 'PayPal',
+            description: 'Show Email',
+            value: 'paypal',
+          },
+        ])
+    );
+
+    return message.channel.send({ embeds: [embed], components: [row] }).catch(() => {});
+  }
+
   if (command === 'وزن') {
     if (!message.member.permissions.has(PermissionFlagsBits.Administrator)) {
       return message.reply('❌ للأدمن فقط.');
@@ -238,15 +303,12 @@ client.on('messageCreate', async (message) => {
     return message.channel
       .send(
         [
-          'برق <:barq:1584535929702453349>',
+          'Barq <:barq:1584535929702453349>',
           '',
-          'الرقم : `0507390936`',
-          '',
-          'الايبان : `SA8730100991107524238776`',
-          '',
-          'الاسم : `جمعان عبدالرحمن احمد الشهري`',
-          '',
-          'غرض التحويل : مصاريف شخصية',
+          `Phone : \`${PAYMENT_INFO.barqPhone}\``,
+          `IBAN : \`${PAYMENT_INFO.barqIban}\``,
+          `Name : \`${PAYMENT_INFO.barqName}\``,
+          `Purpose : ${PAYMENT_INFO.barqPurpose}`,
         ].join('\n')
       )
       .catch(() => {});
@@ -258,7 +320,7 @@ client.on('messageCreate', async (message) => {
         [
           'PayPal <:Paypal:1584536010799316992>',
           '',
-          'الايميل : do73mk507@gmail.com',
+          `Email : \`${PAYMENT_INFO.paypalEmail}\``,
         ].join('\n')
       )
       .catch(() => {});
