@@ -1,10 +1,11 @@
 require('dotenv').config();
 const http = require('http');
+const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const {
   Client,
   GatewayIntentBits,
   PermissionFlagsBits,
-  EmbedBuilder,
+  AttachmentBuilder,
 } = require('discord.js');
 
 http
@@ -25,10 +26,9 @@ const REACT_CHANNELS = new Map([
 const PREVIEW_EMOJI = '<a:Heart:1584538589956415498>';
 const SERVER_NAME = 'حياك الله';
 
-// اختياري: حط هنا رابط الشعار لو تبيه يظهر صغير في الزاوية، أو اتركه '' لحذفه
-const SHOW_STORE_THUMBNAIL = false;
-const WELCOME_IMAGE_URL =
-  process.env.WELCOME_IMAGE_URL ||
+// رابط خلفية الشعار المباشر (ويمكن تغييره عبر متغير البيئة WELCOME_BG_URL)
+const WELCOME_BG_SOURCE =
+  process.env.WELCOME_BG_URL ||
   'https://cdn.imagetourls.com/uploads/tyImg/hVC4SP7B.png';
 
 const client = new Client({
@@ -44,6 +44,39 @@ const client = new Client({
 
 const invitesCache = new Map();
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+async function buildWelcomeCard(avatarUrl) {
+  const bg = await loadImage(WELCOME_BG_SOURCE);
+  const canvas = createCanvas(bg.width, bg.height);
+  const ctx = canvas.getContext('2d');
+
+  // 1. رسم خلفية الشعار
+  ctx.drawImage(bg, 0, 0, bg.width, bg.height);
+
+  // 2. قياسات الدائرة (عدّل النسب حسب مقاس خلفيتك إذا احتجت)
+  const radius = Math.min(bg.width, bg.height) * 0.24;
+  const centerX = bg.width * 0.36;
+  const centerY = bg.height * 0.5;
+
+  // 3. قص دائري + رسم أفاتار العضو
+  const avatar = await loadImage(avatarUrl);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, radius, 0, Math.PI * 2, true);
+  ctx.closePath();
+  ctx.clip();
+  ctx.drawImage(avatar, centerX - radius, centerY - radius, radius * 2, radius * 2);
+  ctx.restore();
+
+  // 4. إطار خفيف حول الدائرة
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, radius, 0, Math.PI * 2, false);
+  ctx.lineWidth = Math.max(4, radius * 0.04);
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.stroke();
+
+  return canvas.toBuffer('image/png');
+}
 
 async function joinVoiceMutedDeafened() {
   const voiceChannel =
@@ -124,19 +157,14 @@ client.on('guildMemberAdd', async (member) => {
     size: 512,
   });
 
-  const embed = new EmbedBuilder()
-    .setColor('#6E5748')
-    .setImage(avatarUrl);
-
-  if (
-    SHOW_STORE_THUMBNAIL &&
-    WELCOME_IMAGE_URL &&
-    /^https?:\/\//i.test(WELCOME_IMAGE_URL)
-  ) {
-    embed.setThumbnail(WELCOME_IMAGE_URL);
+  try {
+    const buffer = await buildWelcomeCard(avatarUrl);
+    const file = new AttachmentBuilder(buffer, { name: 'welcome.png' });
+    await channel.send({ content, files: [file] });
+  } catch (err) {
+    console.error('WELCOME CARD ERROR:', err?.message || err);
+    await channel.send(content).catch(() => {});
   }
-
-  await channel.send({ content, embeds: [embed] }).catch(() => {});
 });
 
 client.on('messageCreate', async (message) => {
